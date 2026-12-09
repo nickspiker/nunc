@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "nunc-time"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "aes-siv",
  "ct-logs",

@@ -1,6 +1,6 @@
 [package]
 name = "nunc-time"
-version = "0.0.0"
+version = "0.0.1"
 edition = "2021"
 description = "Trustworthy wall-clock time via multi-source network consensus"
 license = "MIT OR Apache-2.0"

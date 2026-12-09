@@ -46,7 +46,7 @@ The package is `nunc-time`; the library it builds is `nunc`.
 
 ```toml
 [dependencies]
-nunc-time = "0.0.0"
+nunc-time = "0.0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
