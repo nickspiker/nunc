@@ -23,8 +23,8 @@ pub struct NuncTime {
     /// Sources that fell within the consensus window (outliers excluded).
     pub sources_used:    usize,
     pub outliers:        Vec<OutlierReport>,
-    /// KS p-value against a fitted normal distribution.
-    /// High (→1): timestamp distribution looks honest/unimodal.
+    /// KS p-value of the HTTPS inliers' offsets against a pre-calibrated Laplace reference (1 when there are fewer than 3 of them).
+    /// High (→1): offset distribution looks honest/unimodal.
     /// Low (→0): bimodal or otherwise anomalous — manipulation signal.
     pub ks_p_value:      f64,
     /// Raw observations — populated when `Config::instrument` is true.
@@ -124,7 +124,7 @@ pub enum Protocol {
     /// FTP 220 banner — many servers embed a date in the greeting line.
     Ftp,
     /// RFC 8915 — NTS-KE (TLS 1.3 on port 4460) + authenticated NTPv4 (UDP 123).
-    /// Sub-millisecond precision with Ed25519/AEAD authentication.
+    /// Sub-millisecond precision with AEAD authentication (AES-SIV-CMAC-256).
     Nts,
 }
 

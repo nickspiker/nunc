@@ -3,17 +3,17 @@ use crate::error::NuncError;
 use crate::pool::Pool;
 use crate::consensus::consensus;
 
-/// Query mode — controls which protocols are used and how many sources.
+/// Query mode: how many sources are queried and kept.
+/// Every mode queries every protocol enabled at compile time.
 #[derive(Debug, Clone)]
 pub enum Mode {
-    /// HTTPS only.  Fast (~1s wall clock), works everywhere, good enough for most uses.  The right starting point.
+    /// 84 servers queried, the first 42 replies kept, at least 8 must agree.  Good enough for most uses.  The right starting point.
     Fast,
 
-    /// All enabled protocols.  Slower but broader source diversity.
+    /// 350 servers queried, 64 replies kept.  Slower but broader source diversity.
     Thorough,
 
-    /// Full multi-path + cross-protocol with explicit diversity enforcement.
-    /// Requires VPN/tunnel support in the caller's environment.
+    /// 350 servers queried, 128 replies kept, at least 16 must agree.
     Paranoid,
 
     /// Custom configuration.
@@ -35,7 +35,7 @@ pub struct Config {
     /// Minimum sources that must agree before we return a result.
     pub min_sources:            usize,
     /// Outlier rejection threshold in milliseconds.
-    /// Sources whose timestamp differs from the median by more than this are excluded.  Tune empirically by plotting `NuncTime::raw`.
+    /// Sources whose offset from the local clock differs from the median offset by more than this are excluded.  Tune empirically by plotting `NuncTime::raw`.
     pub rejection_threshold_ms: u64,
     /// If true, populate `NuncTime::raw` with all observations.
     /// Useful for plotting the distribution to tune thresholds.
@@ -108,6 +108,8 @@ pub async fn query(mode: Mode) -> Result<NuncTime, NuncError> {
     query_with_config(Config::from_mode(mode)).await
 }
 
+/// As [`query`], with every parameter given.
+/// Launches `batch_size` queries at once, keeps replies until `target_sources` are in (capped per ASN and per country), then runs [`crate::consensus::consensus`].
 pub async fn query_with_config(cfg: Config) -> Result<NuncTime, NuncError> {
     use futures::stream::{FuturesUnordered, StreamExt};
     use std::pin::Pin;

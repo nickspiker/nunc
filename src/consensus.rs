@@ -74,11 +74,12 @@ fn ks_test_laplace(samples: &[f64]) -> f64 {
 /// Compute consensus from a set of raw observations.
 ///
 /// Algorithm:
-///   1. Build an uncertainty interval per observation: [t - rtt/2, t + rtt/2]
-///   2. Find the median timestamp
-///   3. Reject outliers beyond `rejection_threshold_ms` from median
-///   4. Compute the intersection of remaining intervals
-///   5. Return midpoint + half-width as confidence
+///   0. Turn each observation into an offset against the local clock at its own receipt: t - (local - rtt/2)
+///   1. Find the median offset
+///   2. Reject outliers beyond `rejection_threshold_ms` from the median; fewer than `min_sources` left is an error
+///   3. Build an interval per remaining source: offset ± rtt/2, and one second more on the late side for HTTPS (a Date header truncates)
+///   4. Take the region covered by the most intervals (Marzullo); with 3 or more non-HTTPS sources left, only those are ranged
+///   5. Return midpoint + half-width as offset and confidence, anchored to the latest local receipt among the sources kept
 ///
 /// The honest deviation distribution is a discrete Laplace on 1-second steps (HTTP Date header resolution): ~58% at delta=0 s, ~35% at ±1 s,
 /// geometric decay beyond that, with a long right tail from CDN-stale responses (~5.8% of HTTPS sources stale beyond 60 s).  NTP sources contribute sub-millisecond deviations tightly clustered at zero.

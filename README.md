@@ -38,7 +38,17 @@ For a lying server to shift the consensus it must push its reported interval out
 
 The consensus interval shrinks as sources are added. The outlier rejection pass removes sources whose intervals don't overlap the median — these are either lying, stale (CDN cache hit), or simply slow.
 
+In the code each observation is an offset, the source's time minus the local clock read when its reply arrived, corrected by `rtt/2`. Sources answer at different instants across a query that runs for seconds, and an offset stays comparable whenever it was measured. A source whose offset differs from the median offset by more than `rejection_threshold_ms` is an outlier. The answer is then the region covered by the most of the remaining intervals (Marzullo's algorithm), so one interval that misses the rest cannot empty the result. An HTTPS `Date:` header is truncated to the whole second, so when three or more sources of any other protocol are in the consensus they alone set the midpoint and the confidence, and the HTTPS sources still count for outlier rejection and the distribution test. With fewer than three, every source sets the answer and the confidence is never reported below 500 ms.
+
 ## Usage
+
+The package is `nunc-time`; the library it builds is `nunc`.
+
+```toml
+[dependencies]
+nunc-time = "0.0.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+```
 
 ```rust
 use nunc::{query, Mode};
@@ -51,6 +61,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("sources:    {}/{}", t.sources_used, t.sources_queried);
     Ok(())
 }
+```
+
+Times are kept in Eagle Time: `i64` counts of the 21 cm hydrogen line (`nunc::OPS` per second) since the Apollo 11 landing, 1969-07-20 20:17:40 UTC. `timestamp()` and `confidence()` convert to `std` types.
+
+The result also carries the consensus as an offset: `offset_et` is true time minus the local clock, and `local_et` is the local clock reading it is anchored to, so `timestamp_et == local_et + offset_et`. `t.offset()` returns it as `(ahead, Duration)`, where `ahead` is true when the local clock is behind. To correct a clock, use the offset and its anchor, not the absolute timestamp: a query runs for seconds, and a timestamp alone does not say when it was true.
+
+`outliers` lists the rejected sources, `ks_p_value` is a Kolmogorov-Smirnov test of the HTTPS inliers against a calibrated Laplace reference (near 0 is a sign of manipulation), and `raw` holds every observation when `Config::instrument` is set.
+
+### Command line
+
+`cargo install nunc-time` installs the `nunc` binary, which prints one fix.
+
+```
+nunc                 fast fix (42 sources)
+nunc -v              per-source breakdown
+nunc -t              thorough, 64 sources
+nunc -p              paranoid, 128 sources
 ```
 
 ## Modes
@@ -67,20 +94,25 @@ Modes differ only in how many sources are queried.
 
 ## Sources
 
+The default features are `https`, `ntp`, `nts` and `roughtime`. `smtp`, `ftp`, `time` and `daytime` are opt-in, and `full` enables all eight.
+
 ### HTTPS `Date:` headers *(default)*
 Every HTTPS server returns a `Date:` header. The pool spans major CDNs, government sites, national broadcasters, universities, and central banks across dozens of countries and ASNs. Cache-busting headers are sent on every request to discourage stale CDN responses. Stale responses (where `Date` predates the measured RTT) are flagged as outliers by the consensus algorithm.
 
-### NTP / SNTP *(feature = "ntp")*
-Standard UDP time protocol. Unauthenticated, but included for volume and diversity. ~960 servers from the NTP Pool Project. Weighted equally with HTTPS in consensus — the algorithm doesn't trust any single protocol more than another.
+### NTP / SNTP *(feature = "ntp", default)*
+Standard UDP time protocol. Unauthenticated, but included for volume and diversity. ~960 servers from the NTP Pool Project. Outlier rejection treats every protocol alike; the midpoint comes from the sources that are not HTTPS once three of them are in the consensus, since a `Date:` header carries whole seconds only.
 
-### NTS *(feature = "nts")* — RFC 8915
-Network Time Security. Full TLS 1.3 key exchange (port 4460) followed by AEAD-authenticated NTP over UDP (port 123). Uses `AEAD_AES_SIV_CMAC_256` — misuse-resistant, nonce-reuse safe. A valid NTS response proves the server holds keys derived from the TLS session; a MITM on the UDP path cannot forge or replay it. The only authenticated time source in the pool.
+### NTS *(feature = "nts", default)*, RFC 8915
+Network Time Security. Full TLS 1.3 key exchange (port 4460) followed by AEAD-authenticated NTP over UDP (port 123). Uses `AEAD_AES_SIV_CMAC_256`, misuse-resistant and nonce-reuse safe. A valid NTS response proves the server holds keys derived from the TLS session, and it must echo the Unique Identifier and the transmit timestamp of the request it answers; a MITM on the UDP path cannot forge or replay it. Twelve servers in the bundled pool. Enabling `nts` enables `https`.
 
 ### SMTP banners *(feature = "smtp")*
 SMTP servers emit a timestamped greeting before the client sends anything. The timestamp is fresh by definition — not a cached response. Port 25 is blocked by most consumer ISPs outbound; useful in datacenter environments.
 
-### Roughtime *(feature = "roughtime")* — IETF draft
-Cryptographic nonce binding, signed responses, built-in malfeasance proof. Three public servers included.
+### Roughtime *(feature = "roughtime", default)*, IETF draft
+Cryptographic nonce binding, signed responses, built-in malfeasance proof. Three public servers included, each pinned by its Ed25519 public key. A reply is accepted only if the pinned key signs the delegation, the delegated key signs the response, the Merkle path proves the response commits to the nonce that was sent, and the timestamp lies inside the delegation's validity window.
+
+### FTP banners, TIME and DAYTIME *(features = "ftp", "time", "daytime")*
+Plain TCP, unauthenticated, no extra dependencies. `ftp` reads the date many servers put in their 220 greeting (221 servers in the bundled pool). `time` is RFC 868 on port 37 (5 servers). `daytime` is RFC 867 on port 13; the bundled pool has no DAYTIME servers, so it contributes only with a pool of your own in `Config::pool`.
 
 ## Instrumentation and threshold tuning
 
